@@ -1,4 +1,4 @@
-﻿package com.java.bankrecon.connector;
+package com.java.bankrecon.connector;
 
 /**
  * MonoConnector -- disabled.

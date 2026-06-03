@@ -1,7 +1,6 @@
 package com.java.bankrecon.repository;
 
 import com.java.bankrecon.domain.ErpPayment;
-import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -10,10 +9,13 @@ import java.util.List;
 
 
 @Repository
-@RequiredArgsConstructor
 public class ErpPaymentReader {
 
     private final JdbcTemplate jdbcTemplate;
+
+    public ErpPaymentReader(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     /**
      * Fetches all loan payments recorded in the ERP for a specific bank account

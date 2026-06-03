@@ -1,8 +1,8 @@
 package com.java.bankrecon.writeback;
 
 import com.java.bankrecon.domain.ReconciliationOutcome;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -16,11 +16,15 @@ import org.springframework.web.client.RestTemplate;
  * This client is kept as a safety valve for future async use or retry scenarios.
  */
 @Component
-@RequiredArgsConstructor
-@Slf4j
 public class DjangoReconciliationClient {
 
+    private static final Logger log = LoggerFactory.getLogger(DjangoReconciliationClient.class);
+
     private final RestTemplate restTemplate;
+
+    public DjangoReconciliationClient(RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
 
     @Value("${django.internal.base-url}")
     private String djangoBaseUrl;

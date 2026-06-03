@@ -6,8 +6,8 @@ import com.java.bankrecon.domain.Direction;
 import com.java.bankrecon.domain.ErpPayment;
 import com.java.bankrecon.domain.ReconciliationException;
 import com.java.bankrecon.domain.ReconciliationOutcome;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -16,14 +16,24 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
-@Slf4j
 public class TransactionMatcher {
+
+        private static final Logger log = LoggerFactory.getLogger(TransactionMatcher.class);
 
     private final ExactAmountDateMatcher exactMatcher;
     private final FuzzyReferenceMatcher referenceMatcher;
     private final ToleranceMatcher toleranceMatcher;
     private final MatchScorer scorer;
+
+        public TransactionMatcher(ExactAmountDateMatcher exactMatcher,
+                                                          FuzzyReferenceMatcher referenceMatcher,
+                                                          ToleranceMatcher toleranceMatcher,
+                                                          MatchScorer scorer) {
+                this.exactMatcher = exactMatcher;
+                this.referenceMatcher = referenceMatcher;
+                this.toleranceMatcher = toleranceMatcher;
+                this.scorer = scorer;
+        }
 
     @Value("${matching.high-confidence-threshold:90}")
     private int highThreshold;

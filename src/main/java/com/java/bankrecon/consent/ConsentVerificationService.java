@@ -1,4 +1,4 @@
-﻿package com.java.bankrecon.consent;
+package com.java.bankrecon.consent;
 
 /**
  * ConsentVerificationService -- disabled.

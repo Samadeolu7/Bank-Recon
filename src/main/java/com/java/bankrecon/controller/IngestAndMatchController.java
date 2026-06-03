@@ -9,8 +9,8 @@ import com.java.bankrecon.dto.RawBankTransaction;
 import com.java.bankrecon.matching.TransactionMatcher;
 import com.java.bankrecon.repository.BankTransactionRepository;
 import com.java.bankrecon.repository.ErpPaymentReader;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,13 +25,21 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/internal/bank-feed")
-@RequiredArgsConstructor
-@Slf4j
 public class IngestAndMatchController {
+
+        private static final Logger log = LoggerFactory.getLogger(IngestAndMatchController.class);
 
     private final BankTransactionRepository bankTxRepository;
     private final TransactionMatcher matcher;
     private final ErpPaymentReader erpPaymentReader;
+
+        public IngestAndMatchController(BankTransactionRepository bankTxRepository,
+                                                                        TransactionMatcher matcher,
+                                                                        ErpPaymentReader erpPaymentReader) {
+                this.bankTxRepository = bankTxRepository;
+                this.matcher = matcher;
+                this.erpPaymentReader = erpPaymentReader;
+        }
 
     @PostMapping("/ingest-and-match")
     public ResponseEntity<ReconciliationOutcome> ingestAndMatch(
@@ -59,15 +67,15 @@ public class IngestAndMatchController {
         log.info("[{}] Found {} ERP payments to match against",
                 reconciliationId, erpPayments.size());
 
-        // Step 3: Run matching — compare bank credits vs ERP payments
+        // Step 3: Run matching ??? compare bank credits vs ERP payments
         ReconciliationOutcome outcome = matcher.reconcile(
                 saved, erpPayments, reconciliationDate);
 
-        log.info("[{}] Matching complete — {} matched, {} bank-only, {} ERP-only",
+        log.info("[{}] Matching complete ??? {} matched, {} bank-only, {} ERP-only",
                 reconciliationId, outcome.getMatchedCount(),
                 outcome.getUnmatchedBankCount(), outcome.getUnmatchedErpCount());
 
-        // Return synchronously — Django reads the response body directly
+        // Return synchronously ??? Django reads the response body directly
         return ResponseEntity.ok(outcome);
     }
 
@@ -78,7 +86,7 @@ public class IngestAndMatchController {
         for (RawBankTransaction r : raw) {
             if (r.getBankRef() == null || r.getBankRef().isBlank()) continue;
             if (bankTxRepository.existsByBankAccountIdAndBankRef(bankAccountId, r.getBankRef())) {
-                continue; // dedup — already stored from a previous upload
+                continue; // dedup ??? already stored from a previous upload
             }
             BankTransaction tx = mapToEntity(r, bankAccountId);
             try {
@@ -102,27 +110,6 @@ public class IngestAndMatchController {
                 ? new BigDecimal(r.getBalanceAfter()) : null);
         tx.setMatched(false);
         return tx;
-    }
-}
-
-
-    private List<BankTransaction> ingestTransactions(
-            List<ManualTransactionRequest> raw, Integer bankAccountId) {
-
-        List<BankTransaction> saved = new ArrayList<>();
-        for (ManualTransactionRequest r : raw) {
-            if (bankTxRepository.existsByBankAccountIdAndBankRef(
-                    bankAccountId, r.getBankRef())) {
-                continue;
-            }
-            BankTransaction tx = mapToEntity(r, bankAccountId);
-            try {
-                saved.add(bankTxRepository.save(tx));
-            } catch (DataIntegrityViolationException e) {
-                log.debug("Duplicate skipped: {}", r.getBankRef());
-            }
-        }
-        return saved;
     }
 }
 

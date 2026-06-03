@@ -3,7 +3,6 @@ package com.java.bankrecon.matching;
 import com.java.bankrecon.domain.BankTransaction;
 import com.java.bankrecon.domain.ErpPayment;
 import com.java.bankrecon.domain.MatchConfidence;
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -12,12 +11,19 @@ import org.springframework.stereotype.Component;
  * (ErpPayment, BankTransaction) pair. Higher score = more likely the same payment.
  */
 @Component
-@RequiredArgsConstructor
 public class MatchScorer {
 
     private final ExactAmountDateMatcher exactMatcher;
     private final FuzzyReferenceMatcher referenceMatcher;
     private final ToleranceMatcher toleranceMatcher;
+
+    public MatchScorer(ExactAmountDateMatcher exactMatcher,
+                       FuzzyReferenceMatcher referenceMatcher,
+                       ToleranceMatcher toleranceMatcher) {
+        this.exactMatcher = exactMatcher;
+        this.referenceMatcher = referenceMatcher;
+        this.toleranceMatcher = toleranceMatcher;
+    }
 
     @Value("${matching.high-confidence-threshold:90}")
     private int highThreshold;

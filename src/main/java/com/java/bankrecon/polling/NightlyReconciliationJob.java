@@ -1,4 +1,4 @@
-﻿package com.java.bankrecon.polling;
+package com.java.bankrecon.polling;
 
 /**
  * NightlyReconciliationJob -- disabled.
