@@ -10,6 +10,7 @@ import java.time.LocalDate;
  */
 public class ReconciliationException {
     private String exceptionType;  // "bank_only", "erp_only", "amount_diff"
+    private String direction;      // "CREDIT" or "DEBIT" — which side of the statement this came from
 
     // Bank side
     private String bankTransactionId;
@@ -33,6 +34,14 @@ public class ReconciliationException {
 
     public void setExceptionType(String exceptionType) {
         this.exceptionType = exceptionType;
+    }
+
+    public String getDirection() {
+        return direction;
+    }
+
+    public void setDirection(String direction) {
+        this.direction = direction;
     }
 
     public String getBankTransactionId() {
@@ -104,6 +113,11 @@ public class ReconciliationException {
 
         public Builder exceptionType(String exceptionType) {
             value.setExceptionType(exceptionType);
+            return this;
+        }
+
+        public Builder direction(String direction) {
+            value.setDirection(direction);
             return this;
         }
 

@@ -21,9 +21,19 @@ public class ToleranceMatcher {
         BigDecimal diff = bankAmount.subtract(erpAmount).abs();
         if (diff.compareTo(BigDecimal.ZERO) == 0) return 0; // exact — handled elsewhere
 
+        return isWithinTolerance(bankAmount, erpAmount) ? 20 : 0;
+    }
+
+    /**
+     * Whether two amounts are close enough to be worth comparing at all —
+     * used by TransactionMatcher to shortlist candidates before running the
+     * expensive Levenshtein narration comparison, not just to award points.
+     */
+    public boolean isWithinTolerance(BigDecimal bankAmount, BigDecimal erpAmount) {
+        if (bankAmount == null || erpAmount == null) return false;
+        BigDecimal diff = bankAmount.subtract(erpAmount).abs();
         BigDecimal percentTolerance = erpAmount.abs().multiply(TOLERANCE_PERCENT);
         BigDecimal allowedTolerance = percentTolerance.min(TOLERANCE_FIXED);
-
-        return diff.compareTo(allowedTolerance) <= 0 ? 20 : 0;
+        return diff.compareTo(allowedTolerance) <= 0;
     }
 }

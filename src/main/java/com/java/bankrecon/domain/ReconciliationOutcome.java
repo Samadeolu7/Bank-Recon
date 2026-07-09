@@ -10,6 +10,7 @@ public class ReconciliationOutcome {
     private int matchedCount;
     private int unmatchedBankCount;   // In bank, not in ERP — unidentified deposits
     private int unmatchedErpCount;    // In ERP, not in bank — officer may have lied
+    private List<MatchedPair> matches;
     private List<ReconciliationException> exceptions;
 
     public static Builder builder() {
@@ -40,6 +41,14 @@ public class ReconciliationOutcome {
         this.unmatchedErpCount = unmatchedErpCount;
     }
 
+    public List<MatchedPair> getMatches() {
+        return matches;
+    }
+
+    public void setMatches(List<MatchedPair> matches) {
+        this.matches = matches;
+    }
+
     public List<ReconciliationException> getExceptions() {
         return exceptions;
     }
@@ -66,6 +75,11 @@ public class ReconciliationOutcome {
             return this;
         }
 
+        public Builder matches(List<MatchedPair> matches) {
+            value.setMatches(matches);
+            return this;
+        }
+
         public Builder exceptions(List<ReconciliationException> exceptions) {
             value.setExceptions(exceptions);
             return this;
@@ -76,4 +90,3 @@ public class ReconciliationOutcome {
         }
     }
 }
-

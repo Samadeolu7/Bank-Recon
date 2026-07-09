@@ -1,0 +1,34 @@
+name: bank_recon
+
+services:
+  bank-recon:
+    image: ${DOCKER_IMAGE:-samadeolu7/phoenix-bank-recon:latest}
+    container_name: bank_recon
+    restart: unless-stopped
+    environment:
+      # The one secret this service needs — must be the EXACT same value as
+      # INTERNAL_SERVICE_TOKEN in Django's .env. Generate/rotate both together
+      # with scripts/rotate-token.sh. Bank-Recon is stateless: no database, no
+      # outbound calls of its own — this token only authenticates Django's
+      # inbound POST to /api/internal/bank-feed/ingest-and-match.
+      - DJANGO_INTERNAL_SERVICE_TOKEN=${DJANGO_INTERNAL_SERVICE_TOKEN}
+    networks:
+      - phoenix_kti_backend
+    # Deliberately no `ports:` mapping — only reachable from other containers
+    # on the shared network (i.e. Django's celery_worker), never from the
+    # host or the public internet. This is the real security boundary here,
+    # not the token.
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - |
+          wget -qO- http://localhost:8081/actuator/health | grep -q '"status":"UP"' || exit 1
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+networks:
+  phoenix_kti_backend:
+    external: true
+    name: phoenix_kti_backend

@@ -1,60 +1,35 @@
 package com.java.bankrecon.domain;
 
-import jakarta.persistence.*;
-import org.springframework.data.annotation.Id;
-
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.util.UUID;
 
-@Entity
-@Table(name = "transactions", schema = "bank_feed")
+/**
+ * A single bank statement line, for the duration of one reconciliation
+ * request. Bank-Recon has no database of its own — Django is the only
+ * system that persists bank transactions (banks.BankFeedTransaction);
+ * this is a plain in-memory value object built from the request payload
+ * and discarded once the response is sent. `id` is whatever identifier
+ * Django used for its own stored row, echoed back unchanged in match
+ * results and exceptions so Django knows which record to update.
+ */
 public class BankTransaction {
 
-    @jakarta.persistence.Id
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;          // Primary key — UUID generated automatically
-
-    @Column(name = "bank_ref", nullable = false)
-    private String bankRef;   // Maps to the bank_ref column
-
-    @Column(nullable = false, precision = 18, scale = 2)
+    private String id;
+    private String bankRef;
     private BigDecimal amount;
-
-    Integer bankAccountId;
-
-    LocalDate valueDate;
-
-    LocalDate postingDate;
-
-    Direction direction;
-
-    String reference;
-
-    String narration;
-
-    BigDecimal balanceAfter;
-
-    Boolean matched;
-
-    String matchConfidence;
-
-    Integer matchedGlEntryId;
-
-    Instant matchedAt;
-
-    Instant createdAt;
+    private LocalDate valueDate;
+    private Direction direction;
+    private String narration;
+    private BigDecimal balanceAfter;
 
     public BankTransaction() {
     }
 
-    public UUID getId() {
+    public String getId() {
         return id;
     }
 
-    public void setId(UUID id) {
+    public void setId(String id) {
         this.id = id;
     }
 
@@ -74,14 +49,6 @@ public class BankTransaction {
         this.amount = amount;
     }
 
-    public Integer getBankAccountId() {
-        return bankAccountId;
-    }
-
-    public void setBankAccountId(Integer bankAccountId) {
-        this.bankAccountId = bankAccountId;
-    }
-
     public LocalDate getValueDate() {
         return valueDate;
     }
@@ -90,28 +57,12 @@ public class BankTransaction {
         this.valueDate = valueDate;
     }
 
-    public LocalDate getPostingDate() {
-        return postingDate;
-    }
-
-    public void setPostingDate(LocalDate postingDate) {
-        this.postingDate = postingDate;
-    }
-
     public Direction getDirection() {
         return direction;
     }
 
     public void setDirection(Direction direction) {
         this.direction = direction;
-    }
-
-    public String getReference() {
-        return reference;
-    }
-
-    public void setReference(String reference) {
-        this.reference = reference;
     }
 
     public String getNarration() {
@@ -128,45 +79,5 @@ public class BankTransaction {
 
     public void setBalanceAfter(BigDecimal balanceAfter) {
         this.balanceAfter = balanceAfter;
-    }
-
-    public Boolean getMatched() {
-        return matched;
-    }
-
-    public void setMatched(Boolean matched) {
-        this.matched = matched;
-    }
-
-    public String getMatchConfidence() {
-        return matchConfidence;
-    }
-
-    public void setMatchConfidence(String matchConfidence) {
-        this.matchConfidence = matchConfidence;
-    }
-
-    public Integer getMatchedGlEntryId() {
-        return matchedGlEntryId;
-    }
-
-    public void setMatchedGlEntryId(Integer matchedGlEntryId) {
-        this.matchedGlEntryId = matchedGlEntryId;
-    }
-
-    public Instant getMatchedAt() {
-        return matchedAt;
-    }
-
-    public void setMatchedAt(Instant matchedAt) {
-        this.matchedAt = matchedAt;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
     }
 }

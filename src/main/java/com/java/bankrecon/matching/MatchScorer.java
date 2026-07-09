@@ -16,13 +16,16 @@ public class MatchScorer {
     private final ExactAmountDateMatcher exactMatcher;
     private final FuzzyReferenceMatcher referenceMatcher;
     private final ToleranceMatcher toleranceMatcher;
+    private final BankReferenceMatcher bankReferenceMatcher;
 
     public MatchScorer(ExactAmountDateMatcher exactMatcher,
                        FuzzyReferenceMatcher referenceMatcher,
-                       ToleranceMatcher toleranceMatcher) {
+                       ToleranceMatcher toleranceMatcher,
+                       BankReferenceMatcher bankReferenceMatcher) {
         this.exactMatcher = exactMatcher;
         this.referenceMatcher = referenceMatcher;
         this.toleranceMatcher = toleranceMatcher;
+        this.bankReferenceMatcher = bankReferenceMatcher;
     }
 
     @Value("${matching.high-confidence-threshold:90}")
@@ -32,6 +35,7 @@ public class MatchScorer {
         int total = exactMatcher.score(bank, erp);
         total += referenceMatcher.score(bank.getNarration(), erp.getNarration());
         total += toleranceMatcher.score(bank.getAmount(), erp.getAmount());
+        total += bankReferenceMatcher.score(erp, bank);
 
         // Bonus: loan number appears in bank narration (NIP transfers often include loan ref)
         if (erp.getLoanNumber() != null

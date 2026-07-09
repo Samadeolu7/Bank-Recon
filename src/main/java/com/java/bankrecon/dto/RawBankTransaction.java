@@ -1,10 +1,11 @@
 package com.java.bankrecon.dto;
 
 /**
- * A single bank transaction as parsed from the First Bank CSV by Django.
- * Part of the IngestAndMatchRequest payload.
+ * A single bank transaction as stored by Django (banks.BankFeedTransaction)
+ * and sent to Java for matching. Part of the IngestAndMatchRequest payload.
  */
 public class RawBankTransaction {
+    private String id;          // Django's own identifier for this row — echoed back unchanged
     private String bankRef;
     private String valueDate;   // ISO date string "YYYY-MM-DD"
     private String narration;
@@ -13,6 +14,14 @@ public class RawBankTransaction {
     private String balanceAfter;
 
     public RawBankTransaction() {
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public void setId(String id) {
+        this.id = id;
     }
 
     public String getBankRef() {
