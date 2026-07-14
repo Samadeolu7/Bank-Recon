@@ -28,20 +28,25 @@ class TransactionMatcherTest {
 
     @BeforeEach
     void setUp() {
+        ExactAmountDateMatcher exactMatcher = new ExactAmountDateMatcher();
+        setField(exactMatcher, "dateToleranceDays", 1);
+
         MatchScorer scorer = new MatchScorer(
-                new ExactAmountDateMatcher(),
+                exactMatcher,
                 new FuzzyReferenceMatcher(),
                 new ToleranceMatcher(),
                 new BankReferenceMatcher());
+        setField(scorer, "highThreshold", 90);
+
         matcher = new TransactionMatcher(scorer, new ToleranceMatcher(), new BankReferenceMatcher());
-        setHighThreshold(matcher, 90);
+        setField(matcher, "highThreshold", 90);
     }
 
-    private static void setHighThreshold(TransactionMatcher matcher, int value) {
+    private static void setField(Object target, String fieldName, Object value) {
         try {
-            var field = TransactionMatcher.class.getDeclaredField("highThreshold");
+            var field = target.getClass().getDeclaredField(fieldName);
             field.setAccessible(true);
-            field.set(matcher, value);
+            field.set(target, value);
         } catch (ReflectiveOperationException e) {
             throw new RuntimeException(e);
         }
@@ -145,6 +150,66 @@ class TransactionMatcherTest {
 
         assertEquals(0, outcome.getUnmatchedBankCount());
         assertTrue(outcome.getExceptions().isEmpty());
+    }
+
+    @Test
+    void wholeReferenceMatchWinsOverSameDayAmountCoincidenceWithNoReference() {
+        // Two candidate bank transactions for the same ERP payment:
+        //  - "coincidence" has the exact amount and exact date, but nothing
+        //    identifying it as this specific payment (no reference signal).
+        //  - "genuine" is 5 days later with a materially different amount
+        //    (well outside tolerance), but the officer's exact bank
+        //    reference appears verbatim in its narration.
+        // The reference is the only truly idempotent identifier here — the
+        // genuine one must win despite scoring lower on raw amount+date.
+        LocalDate erpDate = LocalDate.of(2026, 7, 10);
+        LocalDate lateDate = erpDate.plusDays(5);
+
+        ErpPayment erp = erpPayment(20, new BigDecimal("15000.00"), erpDate, "Loan repayment LN-020");
+        erp.setBankReference("TRF/UNIQUE998877");
+
+        BankTransaction coincidence = bankTx("bft-coincidence", "REFX", new BigDecimal("15000.00"), erpDate,
+                "Unrelated deposit", Direction.CREDIT);
+        BankTransaction genuine = bankTx("bft-genuine", "REFY", new BigDecimal("16500.00"), lateDate,
+                "Transfer ref TRF/UNIQUE998877", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(coincidence, genuine), List.of(erp), null, erpDate);
+
+        assertEquals(1, outcome.getMatchedCount());
+        assertEquals("bft-genuine", outcome.getMatches().get(0).getBankTransactionId());
+    }
+
+    @Test
+    void dateToleranceIsConfigurable() {
+        MatchScorer scorer = new MatchScorer(
+                new ExactAmountDateMatcher(), new FuzzyReferenceMatcher(),
+                new ToleranceMatcher(), new BankReferenceMatcher());
+        setField(scorer, "highThreshold", 90);
+        ExactAmountDateMatcher exactMatcher =
+                (ExactAmountDateMatcher) getField(scorer, "exactMatcher");
+        setField(exactMatcher, "dateToleranceDays", 3);
+
+        // Deliberately dissimilar narrations and no bank reference, so the
+        // score reflects only ExactAmountDateMatcher's contribution.
+        LocalDate erpDate = LocalDate.of(2026, 7, 10);
+        ErpPayment erp = erpPayment(30, new BigDecimal("1000.00"), erpDate, "Loan repayment LN-030");
+        BankTransaction withinTolerance = bankTx("bft-30a", "REF30A", new BigDecimal("1000.00"),
+                erpDate.plusDays(3), "POS settlement batch 55219", Direction.CREDIT);
+
+        MatchResult result = scorer.scoreErpVsBank(erp, withinTolerance);
+
+        assertEquals(100, result.getScore());
+    }
+
+    private static Object getField(Object target, String fieldName) {
+        try {
+            var field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            return field.get(target);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     @Test

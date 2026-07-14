@@ -30,15 +30,37 @@ public class BankReferenceMatcher {
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9]{5,}");
     private static final int MIN_WHOLE_MATCH_LENGTH = 5;
 
-    public int score(ErpPayment erp, BankTransaction bank) {
+    /**
+     * How strongly the officer-entered bank reference matched the real bank
+     * record. WHOLE is treated as authoritative elsewhere (MatchScorer,
+     * TransactionMatcher) — it's the only truly idempotent identifier
+     * available, since officers are instructed to always copy something
+     * from the transaction into the ERP description specifically so it can
+     * be traced back, whereas amount+date is just a coincidence heuristic.
+     */
+    public enum Tier {
+        NONE(0), TOKEN(60), WHOLE(80);
+
+        private final int points;
+
+        Tier(int points) {
+            this.points = points;
+        }
+
+        public int points() {
+            return points;
+        }
+    }
+
+    public Tier tier(ErpPayment erp, BankTransaction bank) {
         String bankReference = erp.getBankReference();
         if (bankReference == null || bankReference.isBlank()) {
-            return 0;
+            return Tier.NONE;
         }
 
         String haystack = concat(bank.getBankRef(), bank.getNarration()).toUpperCase();
         if (haystack.isBlank()) {
-            return 0;
+            return Tier.NONE;
         }
 
         String cleanedReference = bankReference.trim();
@@ -46,19 +68,22 @@ public class BankReferenceMatcher {
                 && haystack.contains(cleanedReference.toUpperCase())) {
             // The whole thing the officer typed appears verbatim in the bank record —
             // about as strong a signal as reconciliation gets short of an exact bank_ref match.
-            return 80;
+            return Tier.WHOLE;
         }
 
         // Officers sometimes paste extra text (a name, a note) alongside the
         // actual reference number — fall back to individual tokens.
         Matcher matcher = TOKEN.matcher(cleanedReference);
-        int best = 0;
         while (matcher.find()) {
             if (haystack.contains(matcher.group().toUpperCase())) {
-                best = Math.max(best, 60);
+                return Tier.TOKEN;
             }
         }
-        return best;
+        return Tier.NONE;
+    }
+
+    public int score(ErpPayment erp, BankTransaction bank) {
+        return tier(erp, bank).points();
     }
 
     private String concat(String... parts) {

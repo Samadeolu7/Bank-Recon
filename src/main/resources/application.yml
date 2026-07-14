@@ -16,6 +16,10 @@ django:
 
 matching:
   high-confidence-threshold: 90
+  # Kept tight even though Django's candidate pool spans a wider window now
+  # (to catch late-posted transactions) — see ExactAmountDateMatcher's
+  # docstring for why these are deliberately separate concerns.
+  date-tolerance-days: 1
 
 management:
   endpoints:

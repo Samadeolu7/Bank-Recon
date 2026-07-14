@@ -116,9 +116,13 @@ public class TransactionMatcher {
                     .filter(tx -> isPlausibleCandidate(erpPayment, tx))
                     .collect(Collectors.toList());
 
+            // A genuine whole bank-reference match is chosen over a higher
+            // raw score with no reference signal — see MatchScorer for why
+            // the reference is treated as authoritative over amount+date.
             MatchResult best = shortlist.stream()
                     .map(tx -> scorer.scoreErpVsBank(erpPayment, tx))
-                    .max(Comparator.comparing(MatchResult::getScore))
+                    .max(Comparator.comparing(MatchResult::isReferenceWholeMatch)
+                            .thenComparing(MatchResult::getScore))
                     .orElse(null);
 
             if (best != null && best.getScore() >= highThreshold) {

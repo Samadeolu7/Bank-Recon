@@ -32,16 +32,32 @@ public class MatchScorer {
     private int highThreshold;
 
     public MatchResult scoreErpVsBank(ErpPayment erp, BankTransaction bank) {
+        BankReferenceMatcher.Tier referenceTier = bankReferenceMatcher.tier(erp, bank);
+
         int total = exactMatcher.score(bank, erp);
         total += referenceMatcher.score(bank.getNarration(), erp.getNarration());
         total += toleranceMatcher.score(bank.getAmount(), erp.getAmount());
-        total += bankReferenceMatcher.score(erp, bank);
+        total += referenceTier.points();
 
         // Bonus: loan number appears in bank narration (NIP transfers often include loan ref)
         if (erp.getLoanNumber() != null
                 && bank.getNarration() != null
                 && bank.getNarration().contains(erp.getLoanNumber())) {
             total += 40;
+        }
+
+        // The officer-entered bank reference is the only truly idempotent
+        // identifier here — amount+date matching is a heuristic that can
+        // coincidentally line up for two unrelated payments, but the officer
+        // was specifically told to copy something from the transaction into
+        // the ERP description so it could be traced back. A verbatim whole
+        // match is therefore treated as authoritative: it's floored at the
+        // high-confidence threshold (not overwritten — other signals can
+        // still push it higher) regardless of how amount/date happen to
+        // score for this particular pair.
+        boolean referenceWholeMatch = referenceTier == BankReferenceMatcher.Tier.WHOLE;
+        if (referenceWholeMatch) {
+            total = Math.max(total, highThreshold);
         }
 
         MatchConfidence confidence;
@@ -57,6 +73,7 @@ public class MatchScorer {
                 .bankTransaction(bank)
                 .score(total)
                 .confidence(confidence)
+                .referenceWholeMatch(referenceWholeMatch)
                 .build();
     }
 }

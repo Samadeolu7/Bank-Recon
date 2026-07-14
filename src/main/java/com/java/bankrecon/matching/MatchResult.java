@@ -11,6 +11,11 @@ public class MatchResult {
     private BankTransaction bankTransaction;
     private int score;
     private MatchConfidence confidence;
+    // Whether BankReferenceMatcher found the officer-entered reference
+    // verbatim in the bank record — treated as authoritative (see
+    // MatchScorer/TransactionMatcher) because it's the only truly
+    // idempotent identifier available, unlike amount+date coincidence.
+    private boolean referenceWholeMatch;
 
     public static Builder builder() {
         return new Builder();
@@ -40,6 +45,14 @@ public class MatchResult {
         this.confidence = confidence;
     }
 
+    public boolean isReferenceWholeMatch() {
+        return referenceWholeMatch;
+    }
+
+    public void setReferenceWholeMatch(boolean referenceWholeMatch) {
+        this.referenceWholeMatch = referenceWholeMatch;
+    }
+
     public static class Builder {
         private final MatchResult value = new MatchResult();
 
@@ -55,6 +68,11 @@ public class MatchResult {
 
         public Builder confidence(MatchConfidence confidence) {
             value.setConfidence(confidence);
+            return this;
+        }
+
+        public Builder referenceWholeMatch(boolean referenceWholeMatch) {
+            value.setReferenceWholeMatch(referenceWholeMatch);
             return this;
         }
 
