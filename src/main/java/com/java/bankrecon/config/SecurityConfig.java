@@ -4,8 +4,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -53,15 +51,10 @@ public class SecurityConfig {
      */
     static class ServiceTokenFilter extends OncePerRequestFilter {
 
-        private static final Logger log = LoggerFactory.getLogger(ServiceTokenFilter.class);
-
         private final String expectedToken;
 
         ServiceTokenFilter(String expectedToken) {
             this.expectedToken = expectedToken;
-            log.info("ServiceTokenFilter initialized — expectedToken length={}, blank={}",
-                    expectedToken == null ? -1 : expectedToken.length(),
-                    expectedToken == null || expectedToken.isBlank());
         }
 
         @Override
@@ -69,24 +62,15 @@ public class SecurityConfig {
                                         HttpServletResponse response,
                                         FilterChain chain) throws ServletException, IOException {
             String header = request.getHeader("Authorization");
-            boolean matched = false;
             if (header != null && header.startsWith("Token ")) {
                 String token = header.substring(6).trim();
-                matched = token.equals(expectedToken);
-                log.info("Auth check on {} — headerPresent=true, providedLength={}, expectedLength={}, matched={}",
-                        request.getRequestURI(), token.length(),
-                        expectedToken == null ? -1 : expectedToken.length(), matched);
-                if (matched) {
+                if (token.equals(expectedToken)) {
                     UsernamePasswordAuthenticationToken auth =
                             new UsernamePasswordAuthenticationToken(
                                     "django-service", null,
                                     List.of(new SimpleGrantedAuthority("ROLE_SERVICE")));
                     SecurityContextHolder.getContext().setAuthentication(auth);
                 }
-            } else {
-                log.info("Auth check on {} — headerPresent={}, startsWithToken={}",
-                        request.getRequestURI(), header != null,
-                        header != null && header.startsWith("Token "));
             }
             chain.doFilter(request, response);
         }
