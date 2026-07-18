@@ -191,7 +191,14 @@ class TransactionMatcherTest {
         setField(exactMatcher, "dateToleranceDays", 3);
 
         // Deliberately dissimilar narrations and no bank reference, so the
-        // score reflects only ExactAmountDateMatcher's contribution.
+        // score reflects only ExactAmountDateMatcher's contribution. Widening
+        // the tolerance still brings a 3-day-apart pair into consideration
+        // (80, the "within tolerance but not exact" tier) rather than
+        // falling all the way to the 60-point amount-only score — but it no
+        // longer earns the full 100 an exact-day match gets, since a bare
+        // date-proximity coincidence with no other identifying signal
+        // shouldn't outscore (or tie with) an exact-day match. See
+        // ExactAmountDateMatcher's class javadoc for why.
         LocalDate erpDate = LocalDate.of(2026, 7, 10);
         ErpPayment erp = erpPayment(30, new BigDecimal("1000.00"), erpDate, "Loan repayment LN-030");
         BankTransaction withinTolerance = bankTx("bft-30a", "REF30A", new BigDecimal("1000.00"),
@@ -199,7 +206,33 @@ class TransactionMatcherTest {
 
         MatchResult result = scorer.scoreErpVsBank(erp, withinTolerance);
 
-        assertEquals(100, result.getScore());
+        assertEquals(80, result.getScore());
+    }
+
+    @Test
+    void exactDayMatchWinsOverAdjacentDayCoincidenceForIdenticalRecurringAmounts() {
+        // Regression test for a confirmed production cascade: a daily-
+        // recurring fee (e.g. VAT, stamp duty) posted at the same amount on
+        // consecutive days used to tie 100-vs-100 between the exact-day bank
+        // line and the adjacent day's line (ExactAmountDateMatcher gave both
+        // the full score once within the ±1 day tolerance window), so the
+        // wrong one could be claimed depending on stream iteration order —
+        // and because the claim is greedy, that pushed the neighbour's own
+        // payment onto the next line over, cascading across several days.
+        // The exact-day line must now unambiguously win.
+        LocalDate erpDate = LocalDate.of(2026, 7, 15);
+        ErpPayment erp = erpPayment(40, new BigDecimal("50.00"), erpDate, "Stamp duty");
+
+        BankTransaction exactDay = bankTx("bft-40-exact", "REF40A", new BigDecimal("50.00"),
+                erpDate, "Stamp duty", Direction.DEBIT);
+        BankTransaction adjacentDay = bankTx("bft-40-adjacent", "REF40B", new BigDecimal("50.00"),
+                erpDate.minusDays(1), "Stamp duty", Direction.DEBIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(adjacentDay, exactDay), List.of(), List.of(erp), erpDate);
+
+        assertEquals(1, outcome.getMatchedCount());
+        assertEquals("bft-40-exact", outcome.getMatches().get(0).getBankTransactionId());
     }
 
     private static Object getField(Object target, String fieldName) {
