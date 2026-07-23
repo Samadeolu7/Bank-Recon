@@ -34,17 +34,29 @@ public class MatchScorer {
     public MatchResult scoreErpVsBank(ErpPayment erp, BankTransaction bank) {
         BankReferenceMatcher.Tier referenceTier = bankReferenceMatcher.tier(erp, bank);
 
+        int fuzzyScore = referenceMatcher.score(bank.getNarration(), erp.getNarration());
+
         int total = exactMatcher.score(bank, erp);
-        total += referenceMatcher.score(bank.getNarration(), erp.getNarration());
+        total += fuzzyScore;
         total += toleranceMatcher.score(bank.getAmount(), erp.getAmount());
         total += referenceTier.points();
 
         // Bonus: loan number appears in bank narration (NIP transfers often include loan ref)
-        if (erp.getLoanNumber() != null
+        boolean loanNumberInNarration = erp.getLoanNumber() != null
                 && bank.getNarration() != null
-                && bank.getNarration().contains(erp.getLoanNumber())) {
+                && bank.getNarration().contains(erp.getLoanNumber());
+        if (loanNumberInNarration) {
             total += 40;
         }
+
+        // Any signal beyond raw amount+date coincidence — see MatchResult's
+        // hasReferenceSignal javadoc for why TransactionMatcher needs this
+        // distinct from referenceWholeMatch (which only fires for the
+        // strongest tier). fuzzyScore's own >=0.70-similarity floor (20
+        // points) is treated as a genuine signal here, not just a tie-breaker.
+        boolean hasReferenceSignal = referenceTier != BankReferenceMatcher.Tier.NONE
+                || loanNumberInNarration
+                || fuzzyScore > 0;
 
         // The officer-entered bank reference is the only truly idempotent
         // identifier here — amount+date matching is a heuristic that can
@@ -74,6 +86,7 @@ public class MatchScorer {
                 .score(total)
                 .confidence(confidence)
                 .referenceWholeMatch(referenceWholeMatch)
+                .hasReferenceSignal(hasReferenceSignal)
                 .build();
     }
 }

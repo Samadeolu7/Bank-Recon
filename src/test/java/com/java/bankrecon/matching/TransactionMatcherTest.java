@@ -246,6 +246,84 @@ class TransactionMatcherTest {
     }
 
     @Test
+    void referenceMatchIsNotLockedOutByAnUnrelatedSameAmountSameDayPayment() {
+        // Regression test for a confirmed production bug: two ₦2,000 loan
+        // repayments (same amount, same day) landed on each other's bank
+        // lines. Only erpWithRef has a bank reference set, and only
+        // correctLine genuinely corresponds to it (verbatim substring
+        // match); erpNoRef and unrelatedLine have no reference at all. The
+        // old per-erp-payment loop iterated erpSide in order: whichever
+        // payment came first could greedily claim whichever bank line
+        // scored highest for IT — pure amount+date coincidence (100
+        // points) needs no reference to clear the threshold — potentially
+        // locking erpWithRef out of its own correct, reference-verified
+        // line and forcing it onto the wrong one instead. The reference-
+        // verified pairing must win regardless of which ERP payment
+        // appears first in the input list.
+        LocalDate date = LocalDate.of(2026, 7, 21);
+        LocalDate nextDay = date.plusDays(1);
+
+        ErpPayment erpWithRef = erpPayment(100, new BigDecimal("2000.00"), date, "Loan repayment LN-1139");
+        erpWithRef.setBankReference("166001324500/ADEYINKA");
+
+        ErpPayment erpNoRef = erpPayment(101, new BigDecimal("2000.00"), date, "Loan repayment LN-1143");
+
+        BankTransaction correctLine = bankTx("bft-correct", "REF-CORRECT", new BigDecimal("2000.00"), date,
+                "CPWInward:100004260721190629166001324500/ADEYINKA Ref100233203211", Direction.CREDIT);
+        BankTransaction unrelatedLine = bankTx("bft-unrelated", "REF-UNRELATED", new BigDecimal("2000.00"), nextDay,
+                "CPWInward:100004260722085236166034176614/NIMOTA OL Ref100235852513", Direction.CREDIT);
+
+        // erpNoRef listed FIRST — the exact ordering that used to let it
+        // steal the bank line before erpWithRef's turn came up.
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(correctLine, unrelatedLine), List.of(erpNoRef, erpWithRef), null, date);
+
+        MatchedPair refMatch = outcome.getMatches().stream()
+                .filter(m -> m.getErpPaymentId() == 100)
+                .findFirst().orElseThrow(() -> new AssertionError("erpWithRef was not matched at all"));
+        assertEquals("bft-correct", refMatch.getBankTransactionId());
+
+        // erpNoRef's only remaining candidate (unrelatedLine) is a day off
+        // and has no corroborating signal — WITHIN_TOLERANCE_SCORE (80) is
+        // below the high-confidence threshold on its own, so it correctly
+        // stays unmatched rather than being confirmed on a bare coincidence.
+        // Both erpNoRef and unrelatedLine surface as ordinary exceptions,
+        // never a wrong guess.
+        assertEquals(1, outcome.getMatchedCount());
+        assertEquals(1, outcome.getUnmatchedErpCount());
+        assertEquals(1, outcome.getUnmatchedBankCount());
+    }
+
+    @Test
+    void ambiguousSameAmountSameDayPairWithNoReferenceIsLeftAsExceptionsNotGuessed() {
+        // Two same-amount, same-day ERP payments and bank lines, with
+        // genuinely dissimilar narrations on every side — no reference
+        // field, no fuzzy similarity, no loan number in common. A bare
+        // amount+date score is a coin flip here (all four pairs score
+        // identically), so NOTHING should be auto-matched: guessing wrong
+        // would silently misfile real money exactly like the bug this
+        // closes. All four rows must surface as ordinary exceptions
+        // instead, left for a human who can tell them apart.
+        LocalDate date = LocalDate.of(2026, 7, 22);
+
+        ErpPayment erpA = erpPayment(200, new BigDecimal("2000.00"), date, "Loan repayment LN-2001");
+        ErpPayment erpB = erpPayment(201, new BigDecimal("2000.00"), date, "Loan repayment LN-2002");
+
+        BankTransaction bankA = bankTx("bft-200a", "REF200A", new BigDecimal("2000.00"), date,
+                "CPWInward:999900001111/UNRELATED PERSON ONE", Direction.CREDIT);
+        BankTransaction bankB = bankTx("bft-200b", "REF200B", new BigDecimal("2000.00"), date,
+                "CPWInward:999900002222/UNRELATED PERSON TWO", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(bankA, bankB), List.of(erpA, erpB), null, date);
+
+        assertEquals(0, outcome.getMatchedCount());
+        assertEquals(2, outcome.getUnmatchedErpCount());
+        assertEquals(2, outcome.getUnmatchedBankCount());
+        assertTrue(outcome.getMatches().isEmpty());
+    }
+
+    @Test
     void debitSideIsReconciledWhenErpDebitPaymentsProvided() {
         LocalDate date = LocalDate.of(2026, 7, 6);
         BankTransaction debitTx = bankTx("bft-6", "REF6", new BigDecimal("7500.00"), date, "Disbursement to client", Direction.DEBIT);

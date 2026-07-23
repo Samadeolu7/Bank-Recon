@@ -16,6 +16,16 @@ public class MatchResult {
     // MatchScorer/TransactionMatcher) because it's the only truly
     // idempotent identifier available, unlike amount+date coincidence.
     private boolean referenceWholeMatch;
+    // Whether ANY corroborating signal beyond raw amount+date exists —
+    // a reference token/whole match, a fuzzy narration similarity strong
+    // enough to matter, or the loan number appearing in the bank narration.
+    // A pair with amount+date alone but NO corroboration at all can still
+    // score above the HIGH threshold (an exact-day, exact-amount match is
+    // worth 100 points by itself) — TransactionMatcher uses this flag to
+    // require the pairing be genuinely unambiguous (no competing same-
+    // amount candidate) before trusting a pure coincidence that high. See
+    // TransactionMatcher.reconcileSide's ambiguity guard.
+    private boolean hasReferenceSignal;
 
     public static Builder builder() {
         return new Builder();
@@ -53,6 +63,14 @@ public class MatchResult {
         this.referenceWholeMatch = referenceWholeMatch;
     }
 
+    public boolean isHasReferenceSignal() {
+        return hasReferenceSignal;
+    }
+
+    public void setHasReferenceSignal(boolean hasReferenceSignal) {
+        this.hasReferenceSignal = hasReferenceSignal;
+    }
+
     public static class Builder {
         private final MatchResult value = new MatchResult();
 
@@ -73,6 +91,11 @@ public class MatchResult {
 
         public Builder referenceWholeMatch(boolean referenceWholeMatch) {
             value.setReferenceWholeMatch(referenceWholeMatch);
+            return this;
+        }
+
+        public Builder hasReferenceSignal(boolean hasReferenceSignal) {
+            value.setHasReferenceSignal(hasReferenceSignal);
             return this;
         }
 
