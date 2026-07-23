@@ -466,6 +466,33 @@ class TransactionMatcherTest {
     }
 
     @Test
+    void erpDescriptionWrappingTheBankNarrationVerbatimAutoMatchesAsHigh() {
+        // Full production repro: a director resolves a stamp-duty bank_only
+        // exception to an expense; BankPayment.post_payment() builds the
+        // ERP description as "Bank Payment: {ref} - " + the bank narration
+        // verbatim, no officer-entered bank reference at all. Before the
+        // FuzzyReferenceMatcher containment fix, the 33-char prefix alone
+        // pushed narration similarity to ~68% (just under the 70% floor),
+        // so this never auto-matched and sat as an unresolved pair the
+        // director had to manually Link every time.
+        LocalDate date = LocalDate.of(2026, 7, 1);
+        String bankNarration = "Stamp Duty Charge on 2 TXNS FRM 30-06-2026 to 30-0 Ref2 TRANSACTION(S)";
+
+        ErpPayment feeExpense = erpPayment(3001, new BigDecimal("100.00"), date,
+                "Bank Payment: EXP-2026-000014 - " + bankNarration);
+
+        BankTransaction feeLine = bankTx("bft-stampduty", "REFSD", new BigDecimal("100.00"), date,
+                bankNarration, Direction.DEBIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(feeLine), List.of(), List.of(feeExpense), date);
+
+        assertEquals(1, outcome.getMatchedCount());
+        assertEquals("HIGH", outcome.getMatches().get(0).getConfidence());
+        assertEquals("bft-stampduty", outcome.getMatches().get(0).getBankTransactionId());
+    }
+
+    @Test
     void exactAmountWithVerifiedReferenceIsStillHigh() {
         LocalDate date = LocalDate.of(2026, 7, 16);
         ErpPayment verified = erpPayment(1305, new BigDecimal("2000.00"), date,
