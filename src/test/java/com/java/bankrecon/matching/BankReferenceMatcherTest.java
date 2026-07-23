@@ -109,4 +109,29 @@ class BankReferenceMatcherTest {
                 null, "CPWInward:100004260723122054166143557574/KELECHI L");
         assertEquals(60, matcher.score(erp, tx));
     }
+
+    @Test
+    void bankLineReferenceFoundInsideErpNarrationCountsAsAReferenceHit() {
+        // The reverse direction: no "| Ref:" segment on the ERP side at all
+        // (bankReference null), but the bank line's own reference token
+        // appears verbatim in the ERP description — found live: "Bank
+        // Payment: EXP-2026-000018 - FIP CHARGES Ref002278932824" against
+        // bank line "FIP CHARGES Ref002278932824".
+        ErpPayment erp = new ErpPayment();
+        erp.setBankReference(null);
+        erp.setNarration("Bank Payment: EXP-2026-000018 - FIP CHARGES Ref002278932824");
+        BankTransaction tx = bankTx(null, "FIP CHARGES Ref002278932824");
+        assertEquals(60, matcher.score(erp, tx));
+    }
+
+    @Test
+    void bankLineTokenMustBeDigitDominantForTheReverseDirection() {
+        // A short alpha word ("CHARGES") shared by coincidence must not
+        // count going in reverse either — only real id fragments do.
+        ErpPayment erp = new ErpPayment();
+        erp.setBankReference(null);
+        erp.setNarration("Bank Payment: unrelated entry entirely");
+        BankTransaction tx = bankTx(null, "FIP CHARGES Ref002278932824");
+        assertEquals(0, matcher.score(erp, tx));
+    }
 }

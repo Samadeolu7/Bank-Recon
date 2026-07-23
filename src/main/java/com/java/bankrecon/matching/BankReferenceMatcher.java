@@ -86,34 +86,53 @@ public class BankReferenceMatcher {
     }
 
     public Tier tier(ErpPayment erp, BankTransaction bank) {
-        String bankReference = erp.getBankReference();
-        if (bankReference == null || bankReference.isBlank()) {
-            return Tier.NONE;
-        }
-
         String haystack = concat(bank.getBankRef(), bank.getNarration()).toUpperCase();
         if (haystack.isBlank()) {
             return Tier.NONE;
         }
 
-        String cleanedReference = bankReference.trim();
-        if (cleanedReference.length() >= MIN_WHOLE_MATCH_LENGTH
-                && haystack.contains(cleanedReference.toUpperCase())) {
-            // The whole thing the officer typed appears verbatim in the bank record —
-            // about as strong a signal as reconciliation gets short of an exact bank_ref match.
-            return Tier.WHOLE;
+        String bankReference = erp.getBankReference();
+        if (bankReference != null && !bankReference.isBlank()) {
+            String cleanedReference = bankReference.trim();
+            if (cleanedReference.length() >= MIN_WHOLE_MATCH_LENGTH
+                    && haystack.contains(cleanedReference.toUpperCase())) {
+                // The whole thing the officer typed appears verbatim in the bank record —
+                // about as strong a signal as reconciliation gets short of an exact bank_ref match.
+                return Tier.WHOLE;
+            }
+
+            // Officers sometimes paste extra text (a name, a note) alongside the
+            // actual reference number — fall back to individual tokens, but
+            // only transaction-specific ones (see isGenuineToken): structural
+            // boilerplate shared by every narration on the feed must never
+            // count as a reference hit between two unrelated transactions.
+            Matcher matcher = TOKEN.matcher(cleanedReference);
+            while (matcher.find()) {
+                String upperToken = matcher.group().toUpperCase();
+                if (isGenuineToken(upperToken) && haystack.contains(upperToken)) {
+                    return Tier.TOKEN;
+                }
+            }
         }
 
-        // Officers sometimes paste extra text (a name, a note) alongside the
-        // actual reference number — fall back to individual tokens, but
-        // only transaction-specific ones (see isGenuineToken): structural
-        // boilerplate shared by every narration on the feed must never
-        // count as a reference hit between two unrelated transactions.
-        Matcher matcher = TOKEN.matcher(cleanedReference);
-        while (matcher.find()) {
-            String upperToken = matcher.group().toUpperCase();
-            if (isGenuineToken(upperToken) && haystack.contains(upperToken)) {
-                return Tier.TOKEN;
+        // Reverse direction: the containment can also run the other way —
+        // the BANK record's own reference token appearing inside the ERP
+        // text (found live: an expense entry described "Bank Payment:
+        // EXP-2026-000018 - FIP CHARGES Ref002278932824" against the bank
+        // line "FIP CHARGES Ref002278932824" — no "| Ref:" segment, so the
+        // forward check saw no reference at all and a same-amount pair with
+        // a shared unique id went to review). Restricted to digit-dominant
+        // id tokens only: names/boilerplate flowing this way would re-open
+        // the structural-token hole the forward filter closed.
+        String erpText = concat(erp.getBankReference(), erp.getNarration()).toUpperCase();
+        if (!erpText.isBlank()) {
+            Matcher bankTokens = TOKEN.matcher(haystack);
+            while (bankTokens.find()) {
+                String token = bankTokens.group();
+                long digits = token.chars().filter(Character::isDigit).count();
+                if (digits >= MIN_DIGITS_FOR_ID_TOKEN && erpText.contains(token)) {
+                    return Tier.TOKEN;
+                }
             }
         }
         return Tier.NONE;
