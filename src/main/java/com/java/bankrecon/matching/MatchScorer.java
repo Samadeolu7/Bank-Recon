@@ -58,35 +58,47 @@ public class MatchScorer {
                 || loanNumberInNarration
                 || fuzzyScore > 0;
 
+        boolean exactAmount = bank.getAmount() != null && erp.getAmount() != null
+                && bank.getAmount().compareTo(erp.getAmount()) == 0;
+
         // The officer-entered bank reference is the only truly idempotent
         // identifier here — amount+date matching is a heuristic that can
         // coincidentally line up for two unrelated payments, but the officer
         // was specifically told to copy something from the transaction into
         // the ERP description so it could be traced back. A verbatim whole
-        // match is therefore treated as authoritative: it's floored at the
-        // high-confidence threshold (not overwritten — other signals can
-        // still push it higher) regardless of how amount/date happen to
-        // score for this particular pair.
+        // match is therefore treated as authoritative — floored at the
+        // high-confidence threshold — but ONLY when the amount also agrees:
+        // found live, a customer's single ₦4,000 transfer recorded as two
+        // ERP entries (₦1,000 + ₦3,000) sharing the same reference got the
+        // ₦3,000 entry silently committed against the ₦4,000 line on the
+        // reference floor alone. A reference hit with a WRONG amount is a
+        // split/partial-recording signature, which a human must resolve.
         boolean referenceWholeMatch = referenceTier == BankReferenceMatcher.Tier.WHOLE;
-        if (referenceWholeMatch) {
+        if (referenceWholeMatch && exactAmount) {
             total = Math.max(total, highThreshold);
         }
 
-        // The mirror image of the WHOLE floor above: when the officer DID
-        // enter a bank reference and none of it appears in this bank line
-        // (and the loan number doesn't either), that's not merely absence
-        // of corroboration — it's an explicit contradiction. Found live: a
-        // payment referencing customer K got auto-committed as HIGH against
-        // customer O's bank line purely because both true counterparts were
-        // missing from the pool, making the wrong pairing the unique
-        // amount+date leftover. A contradicted pair may still be OFFERED
-        // (Django surfaces sub-HIGH matches as review suggestions) but must
-        // never clear the auto-commit threshold on coincidence points alone.
+        // When the officer DID enter a bank reference and none of it appears
+        // in this bank line (and the loan number doesn't either), that's not
+        // merely absence of corroboration — it's an explicit contradiction.
         boolean referenceContradicted = referenceTier == BankReferenceMatcher.Tier.NONE
                 && erp.getBankReference() != null
                 && !erp.getBankReference().isBlank()
                 && !loanNumberInNarration;
-        if (referenceContradicted) {
+
+        // The auto-commit policy, stated as one rule (director's decision
+        // after amount+date-coincidence commits kept producing confusing
+        // wrong matches): HIGH — the only confidence Django auto-commits —
+        // requires the amount to match EXACTLY and a genuine reference-
+        // grade signal (officer reference / loan number in narration /
+        // near-verbatim narration similarity) that is not contradicted.
+        // Everything else can still be OFFERED (Django surfaces sub-HIGH
+        // matches as linkable review suggestions) but never silently
+        // committed. Date proximity still contributes to the score, so it
+        // keeps ordering candidates (which day's payment wins for a
+        // recurring same-reference payer) without ever sufficing alone.
+        boolean autoCommitEligible = exactAmount && hasReferenceSignal && !referenceContradicted;
+        if (!autoCommitEligible) {
             total = Math.min(total, highThreshold - 1);
         }
 

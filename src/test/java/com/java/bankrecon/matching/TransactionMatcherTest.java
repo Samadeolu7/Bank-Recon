@@ -153,15 +153,16 @@ class TransactionMatcherTest {
     }
 
     @Test
-    void wholeReferenceMatchWinsOverSameDayAmountCoincidenceWithNoReference() {
-        // Two candidate bank transactions for the same ERP payment:
+    void neitherAmountCoincidenceNorWrongAmountReferenceHitIsAutoMatched() {
+        // Two candidate bank transactions for the same ERP payment, and
+        // under the reference-AND-amount auto-commit policy NEITHER may be
+        // silently committed:
         //  - "coincidence" has the exact amount and exact date, but nothing
-        //    identifying it as this specific payment (no reference signal).
-        //  - "genuine" is 5 days later with a materially different amount
-        //    (well outside tolerance), but the officer's exact bank
-        //    reference appears verbatim in its narration.
-        // The reference is the only truly idempotent identifier here — the
-        // genuine one must win despite scoring lower on raw amount+date.
+        //    identifying it as this specific payment (no reference signal);
+        //  - "genuine-ref" carries the officer's exact reference verbatim
+        //    but at a materially different amount — the split/fee-adjusted
+        //    signature that a human must resolve.
+        // Both must surface as exceptions instead of one being picked.
         LocalDate erpDate = LocalDate.of(2026, 7, 10);
         LocalDate lateDate = erpDate.plusDays(5);
 
@@ -176,8 +177,9 @@ class TransactionMatcherTest {
         ReconciliationOutcome outcome = matcher.reconcile(
                 List.of(coincidence, genuine), List.of(erp), null, erpDate);
 
-        assertEquals(1, outcome.getMatchedCount());
-        assertEquals("bft-genuine", outcome.getMatches().get(0).getBankTransactionId());
+        assertEquals(0, outcome.getMatchedCount());
+        assertEquals(1, outcome.getUnmatchedErpCount());
+        assertEquals(2, outcome.getUnmatchedBankCount());
     }
 
     @Test
@@ -420,5 +422,63 @@ class TransactionMatcherTest {
         outcome.getMatches().forEach(m -> assertTrue(!"HIGH".equals(m.getConfidence()),
                 "A pair whose officer-entered reference contradicts the bank line must never be HIGH — got "
                         + m.getConfidence()));
+    }
+
+    @Test
+    void amountAndDateCoincidenceAloneIsNeverHigh() {
+        // The auto-commit policy: HIGH requires exact amount AND a genuine
+        // reference signal. A same-amount same-day pair with unrelated
+        // narrations and no officer reference may be offered, never
+        // silently committed.
+        LocalDate date = LocalDate.of(2026, 7, 20);
+        ErpPayment noRefPayment = erpPayment(9001, new BigDecimal("5000.00"), date,
+                "Transfer: Oladele Tayo");
+        BankTransaction unrelatedLine = bankTx("bft-unrelated", "REFU", new BigDecimal("5000.00"), date,
+                "CPWInward:100004260720999999999999999999/ZAINAB TI Ref100212362625", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(unrelatedLine), List.of(noRefPayment), null, date);
+
+        outcome.getMatches().forEach(m -> assertTrue(!"HIGH".equals(m.getConfidence()),
+                "Amount+date coincidence with no reference signal must never be HIGH — got "
+                        + m.getConfidence()));
+    }
+
+    @Test
+    void wholeReferenceMatchWithWrongAmountIsNeverHigh() {
+        // The KAFILAT split-payment shape: one ₦4,000 bank line, an ERP
+        // entry of ₦3,000 carrying the line's exact reference. The
+        // reference floor must not override the amount disagreement — a
+        // ref hit with the wrong amount is a split/partial recording that
+        // a human must resolve.
+        LocalDate date = LocalDate.of(2026, 7, 16);
+        ErpPayment splitEntry = erpPayment(1881, new BigDecimal("3000.00"), date,
+                "Loan repayment – LN-1061 | Ref: CPWInward:100004260716190817165549851580/KAFILAT A");
+        splitEntry.setBankReference("CPWInward:100004260716190817165549851580/KAFILAT A");
+        BankTransaction fullLine = bankTx("bft-kafilat", "REFKA", new BigDecimal("4000.00"), date,
+                "CPWInward:100004260716190817165549851580/KAFILAT A Ref100229919329", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(fullLine), List.of(splitEntry), null, date);
+
+        outcome.getMatches().forEach(m -> assertTrue(!"HIGH".equals(m.getConfidence()),
+                "A reference hit with a mismatched amount must never be HIGH — got " + m.getConfidence()));
+    }
+
+    @Test
+    void exactAmountWithVerifiedReferenceIsStillHigh() {
+        LocalDate date = LocalDate.of(2026, 7, 16);
+        ErpPayment verified = erpPayment(1305, new BigDecimal("2000.00"), date,
+                "Loan repayment – LN-1061 | Ref: CPWInward:100004260710190322165008642306/KAFILAT A");
+        verified.setBankReference("CPWInward:100004260710190322165008642306/KAFILAT A");
+        BankTransaction line = bankTx("bft-verified", "REFV", new BigDecimal("2000.00"), date,
+                "CPWInward:100004260710190322165008642306/KAFILAT A Ref100223137546", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(line), List.of(verified), null, date);
+
+        assertEquals(1, outcome.getMatches().size());
+        assertEquals("HIGH", outcome.getMatches().get(0).getConfidence(),
+                "Exact amount + verified reference is exactly what auto-commit exists for");
     }
 }
