@@ -72,6 +72,24 @@ public class MatchScorer {
             total = Math.max(total, highThreshold);
         }
 
+        // The mirror image of the WHOLE floor above: when the officer DID
+        // enter a bank reference and none of it appears in this bank line
+        // (and the loan number doesn't either), that's not merely absence
+        // of corroboration — it's an explicit contradiction. Found live: a
+        // payment referencing customer K got auto-committed as HIGH against
+        // customer O's bank line purely because both true counterparts were
+        // missing from the pool, making the wrong pairing the unique
+        // amount+date leftover. A contradicted pair may still be OFFERED
+        // (Django surfaces sub-HIGH matches as review suggestions) but must
+        // never clear the auto-commit threshold on coincidence points alone.
+        boolean referenceContradicted = referenceTier == BankReferenceMatcher.Tier.NONE
+                && erp.getBankReference() != null
+                && !erp.getBankReference().isBlank()
+                && !loanNumberInNarration;
+        if (referenceContradicted) {
+            total = Math.min(total, highThreshold - 1);
+        }
+
         MatchConfidence confidence;
         if (total >= highThreshold) {
             confidence = MatchConfidence.HIGH;

@@ -333,4 +333,92 @@ class TransactionMatcherTest {
         assertEquals(1, outcome.getUnmatchedBankCount());
         assertEquals("DEBIT", outcome.getExceptions().get(0).getDirection());
     }
+
+    @Test
+    void repro_savingsDepositWithNoRefSegmentVsDuplicateLoanPaymentEntry() {
+        // Faithful reproduction of the exact production shape that keeps
+        // failing (LN-1095 / SVDEP-20260722-0243, 2026-07-22): a savings
+        // deposit whose ERP description is JUST the raw bank narration
+        // (no "| Ref:" segment at all -> bankReference is null on the
+        // Django side) competing against a duplicate loan-repayment entry
+        // whose own embedded reference points at a THIRD, unrelated bank
+        // line entirely (already correctly claimed elsewhere in real life,
+        // omitted here since it's irrelevant to this specific pair).
+        LocalDate date = LocalDate.of(2026, 7, 22);
+
+        ErpPayment duplicateLoanEntry = erpPayment(2361, new BigDecimal("2000.00"), date,
+                "Loan repayment – LN-1095 | Ref: CPWInward:100004260722085236166034176614/NIMOTA OL");
+        duplicateLoanEntry.setBankReference("CPWInward:100004260722085236166034176614/NIMOTA OL");
+
+        ErpPayment savingsDeposit = erpPayment(2377, new BigDecimal("2000.00"), date,
+                "CPWInward:100004260722140335166061472505/SODIQ OLA");
+        // No "| Ref:" segment in the description -> Django's regex extracts
+        // nothing -> bankReference stays null, exactly like the real row.
+
+        BankTransaction kaosaratLine = bankTx("bft-kaosarat", "REFK", new BigDecimal("2000.00"), date,
+                "CPWInward:100004260722154946166072829772/KAOSARAT Ref100236351870", Direction.CREDIT);
+        BankTransaction sodiqOlaLine = bankTx("bft-sodiqola", "REFS", new BigDecimal("2000.00"), date,
+                "CPWInward:100004260722140335166061472505/SODIQ OLA Ref100236222141", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(kaosaratLine, sodiqOlaLine), List.of(duplicateLoanEntry, savingsDeposit), null, date);
+
+        System.out.println("=== REPRO RESULT ===");
+        for (MatchedPair m : outcome.getMatches()) {
+            System.out.println("erpPaymentId=" + m.getErpPaymentId() + " -> bankTransactionId=" + m.getBankTransactionId()
+                    + " confidence=" + m.getConfidence());
+        }
+        System.out.println("unmatchedBankCount=" + outcome.getUnmatchedBankCount()
+                + " unmatchedErpCount=" + outcome.getUnmatchedErpCount());
+
+        // What SHOULD happen: savingsDeposit's own narration is a near-
+        // verbatim match for sodiqOlaLine's narration (FuzzyReferenceMatcher
+        // should score it highly), so it should win that line. The
+        // duplicate loan entry's embedded reference matches NEITHER bank
+        // line, so it should be left unmatched (or, at best, fall back to
+        // whichever line is left over ONLY if genuinely unambiguous).
+        boolean savingsDepositMatchedSodiqOla = outcome.getMatches().stream()
+                .anyMatch(m -> m.getErpPaymentId() == 2377 && "bft-sodiqola".equals(m.getBankTransactionId()));
+        assertTrue(savingsDepositMatchedSodiqOla,
+                "Expected payment 2377 (savings deposit) to claim the SODIQ OLA bank line via narration similarity");
+
+        // The duplicate loan entry's officer-entered reference (NIMOTA)
+        // appears in NEITHER bank line — an explicit contradiction. It may
+        // still be offered as a leftover suggestion, but never as HIGH:
+        // "CPWInward" is structural boilerplate, not a reference hit
+        // (BankReferenceMatcher), and a contradicted reference caps the
+        // score below the auto-commit threshold (MatchScorer). Django's
+        // confidence gate then routes it to manual review instead of
+        // silently committing customer K's payment against customer O's line.
+        outcome.getMatches().stream()
+                .filter(m -> m.getErpPaymentId() == 2361)
+                .forEach(m -> assertTrue(!"HIGH".equals(m.getConfidence()),
+                        "Payment 2361's reference contradicts every offered line — must never be HIGH"));
+    }
+
+    @Test
+    void contradictedReferenceLeftoverPairIsNeverAutoCommittedAsHigh() {
+        // The exact post-deploy production wrong match (payment 2483 /
+        // line dbf840bf): customer K's payment and customer O's bank line
+        // were each other's only same-amount leftovers (both true
+        // counterparts missing from the pool), so the matcher paired them.
+        // Pairing leftovers is acceptable as a SUGGESTION — but the
+        // payment's own reference naming a different customer makes HIGH
+        // (auto-commit) indefensible.
+        LocalDate date = LocalDate.of(2026, 7, 20);
+
+        ErpPayment kelechisPayment = erpPayment(2483, new BigDecimal("3000.00"), LocalDate.of(2026, 7, 23),
+                "Loan repayment – LN-20260716-5609F2 | Ref: CPWInward:100004260723122054166143557574/KELECHI L");
+        kelechisPayment.setBankReference("CPWInward:100004260723122054166143557574/KELECHI L");
+
+        BankTransaction omotolanisLine = bankTx("bft-omotolani", "REFO", new BigDecimal("3000.00"), date,
+                "CPWInward:100004260720121842165864223954/OMOTOLANI Ref100233748250", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(
+                List.of(omotolanisLine), List.of(kelechisPayment), null, date);
+
+        outcome.getMatches().forEach(m -> assertTrue(!"HIGH".equals(m.getConfidence()),
+                "A pair whose officer-entered reference contradicts the bank line must never be HIGH — got "
+                        + m.getConfidence()));
+    }
 }

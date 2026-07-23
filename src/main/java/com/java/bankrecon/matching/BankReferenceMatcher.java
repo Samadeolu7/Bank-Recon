@@ -4,6 +4,7 @@ import com.java.bankrecon.domain.BankTransaction;
 import com.java.bankrecon.domain.ErpPayment;
 import org.springframework.stereotype.Component;
 
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,6 +30,38 @@ public class BankReferenceMatcher {
 
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9]{5,}");
     private static final int MIN_WHOLE_MATCH_LENGTH = 5;
+    private static final int MIN_DIGITS_FOR_ID_TOKEN = 6;
+
+    /**
+     * Structural boilerplate that appears in the reference/narration of
+     * nearly EVERY transaction on these bank feeds — channel prefixes,
+     * the institution's own name, transfer-speak. Found live: "CPWInward"
+     * (the inward-transfer channel prefix, present on both sides of two
+     * completely unrelated customers' transactions) satisfied the plain
+     * 5+-char token rule and awarded Tier.TOKEN's 60 points to a wrong
+     * pair, which alone was enough to push an amount+date coincidence over
+     * the HIGH auto-commit threshold. A token only means anything when
+     * it's specific to the transaction: an id fragment (digit-dominant) or
+     * a customer name — never one of these.
+     */
+    private static final Set<String> STRUCTURAL_TOKENS = Set.of(
+            "CPWINWARD", "INWARD", "TRANSFER", "KRYSTAR", "TRUST",
+            "INVESTMENT", "INVESTMEN", "LIMITED", "CUSTO", "CUSTOM",
+            "CUSTOMER", "MONIEPOINT", "USSD", "MOBILE", "PAYMENT",
+            "REPAYMENT", "KRYSTA");
+
+    /**
+     * A token is a genuine, transaction-specific identifier only if it is
+     * digit-dominant (a real transaction id / reference number fragment)
+     * or a name-like word that isn't structural boilerplate.
+     */
+    private static boolean isGenuineToken(String upperToken) {
+        long digits = upperToken.chars().filter(Character::isDigit).count();
+        if (digits >= MIN_DIGITS_FOR_ID_TOKEN) {
+            return true;
+        }
+        return digits == 0 && !STRUCTURAL_TOKENS.contains(upperToken);
+    }
 
     /**
      * How strongly the officer-entered bank reference matched the real bank
@@ -72,10 +105,14 @@ public class BankReferenceMatcher {
         }
 
         // Officers sometimes paste extra text (a name, a note) alongside the
-        // actual reference number — fall back to individual tokens.
+        // actual reference number — fall back to individual tokens, but
+        // only transaction-specific ones (see isGenuineToken): structural
+        // boilerplate shared by every narration on the feed must never
+        // count as a reference hit between two unrelated transactions.
         Matcher matcher = TOKEN.matcher(cleanedReference);
         while (matcher.find()) {
-            if (haystack.contains(matcher.group().toUpperCase())) {
+            String upperToken = matcher.group().toUpperCase();
+            if (isGenuineToken(upperToken) && haystack.contains(upperToken)) {
                 return Tier.TOKEN;
             }
         }

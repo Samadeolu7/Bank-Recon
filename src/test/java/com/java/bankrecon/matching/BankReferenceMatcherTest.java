@@ -75,4 +75,38 @@ class BankReferenceMatcherTest {
         BankTransaction tx = bankTx("XYZ-1234-ABC", "narration containing 1234 by coincidence");
         assertEquals(0, matcher.score(erp, tx));
     }
+
+    @Test
+    void structuralBoilerplateTokenNeverCountsAsAReferenceHit() {
+        // Found live: "CPWInward" (the inward-transfer channel prefix,
+        // present in nearly EVERY CPW narration on the feed) satisfied the
+        // plain 5+-char token rule between two completely unrelated
+        // customers' transactions — payment K's reference vs customer O's
+        // bank line — and its 60 points pushed an amount+date coincidence
+        // over the HIGH auto-commit threshold. Only transaction-specific
+        // tokens (digit-dominant ids, customer names) may count.
+        ErpPayment erp = erpWithReference("CPWInward:100004260723122054166143557574/KELECHI L");
+        BankTransaction tx = bankTx(
+                null, "CPWInward:100004260720121842165864223954/OMOTOLANI Ref100233748250");
+        assertEquals(0, matcher.score(erp, tx));
+    }
+
+    @Test
+    void customerNameTokenStillCountsAsAReferenceHit() {
+        // The digit-dominant/stopword filter must NOT break the legitimate
+        // case it coexists with: an officer typing the customer's name as
+        // the reference, with that name genuinely present in the narration.
+        ErpPayment erp = erpWithReference("CPWInward:999999999999/KELECHI L");
+        BankTransaction tx = bankTx(
+                null, "CPWInward:100004260723122054166143557574/KELECHI L Ref100236583083");
+        assertEquals(60, matcher.score(erp, tx));
+    }
+
+    @Test
+    void digitDominantIdTokenStillCountsAsAReferenceHit() {
+        ErpPayment erp = erpWithReference("some note 100004260723122054166143557574");
+        BankTransaction tx = bankTx(
+                null, "CPWInward:100004260723122054166143557574/KELECHI L");
+        assertEquals(60, matcher.score(erp, tx));
+    }
 }
