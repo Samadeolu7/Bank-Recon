@@ -508,4 +508,65 @@ class TransactionMatcherTest {
         assertEquals("HIGH", outcome.getMatches().get(0).getConfidence(),
                 "Exact amount + verified reference is exactly what auto-commit exists for");
     }
+
+    @Test
+    void pastedNarrationWithNoRefSegmentAutoMatchesAsHigh() {
+        // Till-to-bank transfer: the officer pasted the bank narration into
+        // the description (Django prefixes "Transfer: "); the bank line adds
+        // its own trailing Ref id. No "| Ref:" segment, so no bankReference.
+        LocalDate date = LocalDate.of(2026, 11, 30);
+        ErpPayment pasted = erpPayment(2001, new BigDecimal("2000.00"), date,
+                "Transfer: FIP:MMB/AKINDELE NAFISAT K/Transfer from AKINDELE");
+        BankTransaction line = bankTx("bft-pasted", "000117886412", new BigDecimal("2000.00"), date,
+                "FIP:MMB/AKINDELE NAFISAT K/Transfer from AKINDELE Ref000117886412", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(List.of(line), List.of(pasted), null, date);
+
+        assertEquals(1, outcome.getMatches().size());
+        assertEquals("HIGH", outcome.getMatches().get(0).getConfidence());
+        assertEquals(2001, outcome.getMatches().get(0).getErpPaymentId());
+    }
+
+    @Test
+    void pastedNarrationPicksTheRightCustomerAmongSameAmountLines() {
+        LocalDate date = LocalDate.of(2026, 11, 30);
+        ErpPayment pasted = erpPayment(2002, new BigDecimal("2000.00"), date,
+                "Transfer: FIP:MMB/AKINDELE NAFISAT K/Transfer from AKINDELE");
+        BankTransaction other = bankTx("bft-other", "000117551338", new BigDecimal("2000.00"), date,
+                "FIP:OPY/JUSTINA EREZI ODOG/Transfer from JUSTINA E Ref000117551338", Direction.CREDIT);
+        BankTransaction right = bankTx("bft-right", "000117886412", new BigDecimal("2000.00"), date,
+                "FIP:MMB/AKINDELE NAFISAT K/Transfer from AKINDELE Ref000117886412", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(List.of(other, right), List.of(pasted), null, date);
+
+        assertEquals(1, outcome.getMatches().size());
+        assertEquals("bft-right", outcome.getMatches().get(0).getBankTransactionId());
+        assertEquals("HIGH", outcome.getMatches().get(0).getConfidence());
+    }
+
+    @Test
+    void descriptionNamingADifferentCustomerIsNotAutoMatched() {
+        LocalDate date = LocalDate.of(2026, 11, 30);
+        ErpPayment pasted = erpPayment(2003, new BigDecimal("3000.00"), date,
+                "Transfer: FIP:OPY/KUDIRAT AZEEZ/Transfer from KUDIRAT AZEEZ");
+        BankTransaction line = bankTx("bft-diff", "000117597390", new BigDecimal("3000.00"), date,
+                "FIP:OPY/SHADIAT BLESSING A/Transfer from SHADIAT B Ref000117597390", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(List.of(line), List.of(pasted), null, date);
+
+        assertTrue(outcome.getMatches().isEmpty());
+    }
+
+    @Test
+    void descriptionOfOnlyBoilerplateIsNotAReference() {
+        LocalDate date = LocalDate.of(2026, 11, 30);
+        ErpPayment generic = erpPayment(2004, new BigDecimal("5000.00"), date, "Transfer: transfer from");
+        BankTransaction a = bankTx("bft-a", "R-A", new BigDecimal("5000.00"), date,
+                "FIP:OPY/SAKIRAT ROMOKE SHO/Transfer from SAKIRAT R Ref000117512305", Direction.CREDIT);
+
+        ReconciliationOutcome outcome = matcher.reconcile(List.of(a), List.of(generic), null, date);
+
+        // Unambiguous amount+date alone is still never HIGH (no reference signal).
+        assertTrue(outcome.getMatches().isEmpty());
+    }
 }
