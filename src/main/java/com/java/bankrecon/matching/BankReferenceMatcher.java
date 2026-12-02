@@ -115,6 +115,24 @@ public class BankReferenceMatcher {
             }
         }
 
+        // No officer-entered reference at all: the ERP description itself is
+        // often the bank narration pasted in by the officer (found live: a
+        // till-to-bank transfer described "Transfer: FIP:MMB/AKINDELE
+        // NAFISAT K/Transfer from AKINDELE" against the bank line
+        // "FIP:MMB/AKINDELE NAFISAT K/Transfer from AKINDELE
+        // Ref000117886412" — same customer, amount and day, but the
+        // "Transfer: " label and the bank's trailing Ref id kept both
+        // containment and Levenshtein below their floors, so it never
+        // auto-matched). Treat the description as the reference when every
+        // meaningful word of it appears in the bank line — the same rule
+        // Django's match_is_reference_and_amount_verified() already accepts
+        // for payments with no "| Ref:" segment, so what this commits is
+        // exactly what Django's audit considers verified.
+        if ((bankReference == null || bankReference.isBlank())
+                && descriptionWordsAllIn(erp.getNarration(), haystack)) {
+            return Tier.TOKEN;
+        }
+
         // Reverse direction: the containment can also run the other way —
         // the BANK record's own reference token appearing inside the ERP
         // text (found live: an expense entry described "Bank Payment:
@@ -136,6 +154,35 @@ public class BankReferenceMatcher {
             }
         }
         return Tier.NONE;
+    }
+
+    private static final Pattern DESCRIPTION_WORD = Pattern.compile("[A-Z0-9]{4,}");
+    private static final Set<String> DESCRIPTION_EXTRA_STOPWORDS = Set.of("FROM");
+
+    /**
+     * Mirrors Django's _reference_found_in() word-subset fallback
+     * (banks/reconciliation_utils.py): every 4+-char alphanumeric word,
+     * minus structural boilerplate (Django's list also drops "FROM"), must
+     * be present in the bank haystack. A description with no meaningful
+     * word at all never matches.
+     */
+    private static boolean descriptionWordsAllIn(String description, String upperHaystack) {
+        if (description == null || description.isBlank()) {
+            return false;
+        }
+        Matcher words = DESCRIPTION_WORD.matcher(description.toUpperCase());
+        boolean any = false;
+        while (words.find()) {
+            String word = words.group();
+            if (STRUCTURAL_TOKENS.contains(word) || DESCRIPTION_EXTRA_STOPWORDS.contains(word)) {
+                continue;
+            }
+            if (!upperHaystack.contains(word)) {
+                return false;
+            }
+            any = true;
+        }
+        return any;
     }
 
     public int score(ErpPayment erp, BankTransaction bank) {
